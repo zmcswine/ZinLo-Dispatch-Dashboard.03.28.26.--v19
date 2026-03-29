@@ -1,0 +1,70 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function currentUserDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function currentCompanyId() {
+      return currentUserDoc().data.companyId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && currentUserDoc().data.role == 'admin';
+    }
+
+    function isOwnUser(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function belongsToCompany() {
+      return isSignedIn() && resource.data.companyId == currentCompanyId();
+    }
+
+    match /users/{userId} {
+      allow create: if isOwnUser(userId) &&
+        request.resource.data.email == request.auth.token.email &&
+        request.resource.data.role in ['driver', 'dispatcher', 'admin'];
+
+      allow read: if isOwnUser(userId) || (isAdmin() && belongsToCompany());
+
+      allow update: if isAdmin() || (
+        isOwnUser(userId) &&
+        request.resource.data.role == resource.data.role &&
+        request.resource.data.companyId == resource.data.companyId
+      );
+
+      allow delete: if isAdmin() && belongsToCompany();
+    }
+
+    match /companies/{companyId} {
+      allow read: if isSignedIn() && currentCompanyId() == companyId;
+      allow create: if isSignedIn();
+      allow update: if isAdmin() && currentCompanyId() == companyId;
+
+      match /loads/{docId} {
+        allow read, write: if isSignedIn() && currentCompanyId() == companyId;
+      }
+
+      match /documents/{docId} {
+        allow read, write: if isSignedIn() && currentCompanyId() == companyId;
+      }
+
+      match /checkCalls/{docId} {
+        allow read, write: if isSignedIn() && currentCompanyId() == companyId;
+      }
+
+      match /carriers/{docId} {
+        allow read, write: if isSignedIn() && currentCompanyId() == companyId;
+      }
+
+      match /preferredContacts/{docId} {
+        allow read, write: if isSignedIn() && currentCompanyId() == companyId;
+      }
+    }
+  }
+}
